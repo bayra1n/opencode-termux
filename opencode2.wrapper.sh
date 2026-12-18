@@ -1,6 +1,6 @@
-#!/usr/bin/env sh
+#!/data/data/com.termux/files/usr/bin/sh
 # opencode2 - wrapper for the OpenCode CLI built for Android/Termux (bionic) by opencode-termux.
-# (`/usr/bin/env` resolves through termux-exec, which Termux installs by default.)
+# (Termux's fixed prefix: Node and other callers exec it directly, without termux-exec.)
 #
 # Adapted from guysoft/opencode-termux scripts/make-packages-v2.sh (MIT License, Copyright (c) 2025 Guy Sheffer);
 # the same lookup, so a zip from either project unpacks and runs the same way:
