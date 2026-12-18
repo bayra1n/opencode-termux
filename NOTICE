@@ -1,0 +1,42 @@
+opencode-termux: third-party notices
+
+This repository's own scripts are MIT-licensed (see LICENSE). The release zips it builds contain software by others:
+
+1. OpenCode (https://github.com/anomalyco/opencode), MIT License, Copyright (c) 2025 opencode.
+   opencode2.bin is OpenCode's CLI, built unmodified from the pinned upstream tag except for
+   patches/opencode-android-target.patch (an Android target in its build script). Its license is the file
+   LICENSE inside every release zip. OpenCode's bundled npm dependencies keep their own licenses.
+
+2. Bun (https://github.com/oven-sh/bun), MIT License. opencode2.bin embeds Bun's official, unmodified
+   bun-linux-aarch64-android runtime. Bun statically links JavaScriptCore and WebKit, which are LGPL-2 licensed;
+   see https://bun.com/docs/project/license for Bun's licensing and where its WebKit sources are published.
+
+3. ripgrep (https://github.com/BurntSushi/ripgrep), dual-licensed under the MIT License and the Unlicense,
+   Copyright (c) 2015 Andrew Gallant. Its static aarch64-unknown-linux-musl binary is embedded in opencode2.bin.
+
+4. @opencode/pty and bun-pty, MIT License, as published on npm; their native helpers are embedded in opencode2.bin.
+
+5. guysoft/opencode-termux (https://github.com/guysoft/opencode-termux). The opencode2 wrapper script and the
+   release layout are adapted from it under the following license:
+
+   MIT License
+
+   Copyright (c) 2025 Guy Sheffer
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.

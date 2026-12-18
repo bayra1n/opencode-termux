@@ -1,0 +1,2 @@
+# build.sh default work dir (upstream clone, caches, outputs: several GB)
+oc-work/

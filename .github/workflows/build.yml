@@ -1,0 +1,153 @@
+# Build OpenCode for Android/Termux (aarch64, bionic) from upstream source and publish it as a release of this repo.
+#
+#   build    contents: read. Runs upstream's code (its pinned commit, bun install --ignore-scripts, build.ts), so it
+#            gets nothing it could leak or abuse. Cross-compiles the binary, then smoke-tests it inside the Termux
+#            aarch64 container on a native arm64 runner (--version, ACP initialize / session/new / model switch /
+#            resume / delete). Output: the run artifact.
+#   release  contents: write, runs no upstream code (only gh, jq, sha256sum on the artifact). Creates the release
+#            v<version> with the zip, SHA256SUMS, manifest.json and smoke-report.json. It never replaces a release.
+#
+# No secrets are used anywhere; the release job uses only GITHUB_TOKEN. Only workflow_dispatch triggers it (no push,
+# no pull_request, no pull_request_target). Every action is pinned by commit sha, the upstream tag by commit sha
+# (versions.env KNOWN_TAGS, or the `sha` input), Bun by sha256, the Termux image by digest.
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Upstream OpenCode tag (anomalyco/opencode)
+        required: true
+        default: v2.6.4
+      sha:
+        description: Its full commit sha (required for a tag not pinned in versions.env KNOWN_TAGS)
+        required: false
+        default: ''
+      build_number:
+        description: N of <version>-android-termux.N
+        required: true
+        default: '1'
+      publish:
+        description: Create the release after a green build + smoke
+        type: boolean
+        default: true
+      draft:
+        description: Create it as a draft (not downloadable until published by hand)
+        type: boolean
+        default: false
+      prerelease:
+        description: Mark it as a pre-release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # native arm64: the smoke runs the Termux aarch64 image. Standard GitHub-hosted runners (this one included) are
+    # free for public repositories.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+      zip: ${{ steps.build.outputs.zip }}
+    steps:
+      - name: Checkout (build scripts)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build (cross-compile, upstream tag pinned to its commit)
+        id: build
+        env:
+          WORK: ${{ runner.temp }}/oc
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ inputs.sha }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          echo "[ci] $(uname -m), $(nproc) vCPU, $(free -g | awk '/Mem:/ {print $2}') GB"
+          # build.sh validates TAG / SHA / BUILD_NUMBER itself (regexes, pin match) before using them
+          bash ./build.sh
+          out=$WORK/out
+          echo "version=$(jq -r .version "$out/manifest.json")" >> "$GITHUB_OUTPUT"
+          echo "zip=$(jq -r .asset.name "$out/manifest.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test in the Termux aarch64 container
+        env:
+          WORK: ${{ runner.temp }}/oc
+        run: bash smoke/run-termux.sh "$WORK/out" "$WORK/out/smoke-report.json"
+
+      - name: Upload the release
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opencode-termux
+          path: |
+            ${{ runner.temp }}/oc/out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    needs: build
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write   # the release; this job runs no upstream code
+    steps:
+      - name: Download the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: opencode-termux
+          path: rel
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          ZIP: ${{ needs.build.outputs.zip }}
+          DRAFT: ${{ inputs.draft }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          cd rel
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+-android-termux\.[0-9]{1,4}$ ]] || { echo "[ci] FAIL: bad version '$VERSION'"; exit 1; }
+          [ "$ZIP" = "opencode2-$VERSION-android-aarch64.zip" ] || { echo "[ci] FAIL: unexpected asset name"; exit 1; }
+          sha256sum -c --strict SHA256SUMS
+          [ "$(jq -r .asset.sha256 manifest.json)" = "$(sha256sum "$ZIP" | cut -d' ' -f1)" ] || { echo "[ci] FAIL: manifest sha256"; exit 1; }
+          jq -e '.ok == true' smoke-report.json >/dev/null || { echo "[ci] FAIL: the smoke report is not a pass"; exit 1; }
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "[ci] FAIL: release $tag exists already (bump build_number; releases are never replaced)"; exit 1
+          fi
+          {
+            echo "OpenCode $VERSION for Android/Termux (aarch64, bionic), built from upstream source."
+            echo
+            echo "- upstream: $(jq -r '"\(.upstream.repo) \(.upstream.tag) (\(.upstream.sha))"' manifest.json)"
+            echo "- zip: \`$ZIP\`, sha256 \`$(jq -r .asset.sha256 manifest.json)\`, $(jq -r .asset.bytes manifest.json) bytes"
+            echo "- binary sha256: \`$(jq -r .binary.sha256 manifest.json)\`"
+            echo "- bun: $(jq -r '"\(.bun.version), android runtime sha256 \(.bun.android_runtime_sha256)"' manifest.json)"
+            echo "- smoke (Termux aarch64 container): $(jq -r '[.checks[] | select(.ok)] | length' smoke-report.json) checks passed, see smoke-report.json"
+            echo "- bun audit of upstream's lockfile (informative): $(jq -c .audit manifest.json)"
+            echo "- built by $RUN_URL"
+            echo
+            echo "Licenses: OpenCode (MIT) and the third-party notices are in LICENSE and NOTICE inside the zip."
+          } > notes.md
+          flags=()
+          [ "$DRAFT" = true ] && flags+=(--draft)
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease)
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${flags[@]}" \
+            --title "opencode2 $VERSION (android aarch64)" --notes-file notes.md \
+            "$ZIP" SHA256SUMS manifest.json smoke-report.json
+          echo "[ci] release $tag created (draft: $DRAFT, pre-release: $PRERELEASE)"
