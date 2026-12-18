@@ -32,8 +32,9 @@ chmod -R a+rX "$box/in"; chmod 0777 "$box/out"   # the container's user is uid 1
 
 # Inside: Termux packages, the zip unpacked by Termux's own unzip into the user's home, then the smoke.
 inner='set -euo pipefail
+: "${PREFIX:=/data/data/com.termux/files/usr}"; export TMPDIR="$PREFIX/tmp"; mkdir -p "$TMPDIR"   # Termux: /tmp is not writable for the user
 apt-get update -q >/dev/null || apt-get update
-apt-get install -y -q -o Dpkg::Options::=--force-confnew nodejs-lts ripgrep unzip >/tmp/apt.log 2>&1 || { tail -20 /tmp/apt.log; exit 1; }
+apt-get install -y -q -o Dpkg::Options::=--force-confnew nodejs-lts ripgrep unzip >"$TMPDIR/apt.log" 2>&1 || { tail -20 "$TMPDIR/apt.log"; exit 1; }
 echo "[smoke] termux: node $(node --version), $(rg --version | head -1), android api $(getprop ro.build.version.sdk 2>/dev/null || echo ?)"
 rel=$HOME/oc-release; mkdir -p "$rel"; unzip -q -o "/in/$ZIP" -d "$rel"
 node /in/acp-smoke.mjs "$rel" --out /out/report.json --expect-version "$VERSION"'
